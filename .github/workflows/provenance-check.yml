@@ -42,7 +42,10 @@ jobs:
           gh attestation verify dl/cougar-advising.tar.gz \
             --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-            2>&1 | tee verify-pass.txt
+            > verify-pass.txt 2>&1
+          # gh suppresses its human-readable report when stdout is not a terminal, so this
+          # must be a direct redirection. Piping it through tee produced an empty file.
+          cat verify-pass.txt
           gh attestation verify dl/cougar-advising.tar.gz \
             --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
@@ -84,6 +87,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "Constraining verification to .github/workflows/deploy.yml, which did not build this artifact." > verify-fail-wrong-builder.txt
+          echo "The bytes are UNCHANGED - only the --signer-workflow constraint differs." >> verify-fail-wrong-builder.txt
+          echo "Artifact digest: $(sha256sum dl/cougar-advising.tar.gz | cut -d' ' -f1)" >> verify-fail-wrong-builder.txt
+          echo "Signer actually recorded in the attestation: $(python3 -c "import json;d=json.load(open('verify-pass.json'));a=d[0] if isinstance(d,list) else d;print(a['verificationResult']['signature']['certificate']['buildSignerURI'])" 2>/dev/null || echo 'see verify-pass.json')" >> verify-fail-wrong-builder.txt
           echo "--- gh attestation verify output ---" >> verify-fail-wrong-builder.txt
           if gh attestation verify dl/cougar-advising.tar.gz \
                --repo "$GITHUB_REPOSITORY" \
