@@ -1,0 +1,15 @@
+Verification SUCCEEDED
+
+  artifact            cougar-advising.tar.gz
+  digest              sha256:300f5f2f6063329f755ad8d6b65fc11a3d39d500c285f4122abc6c99d95ac2dc
+  predicate type      https://slsa.dev/provenance/v1
+  signed by           https://github.com/thompmic/cps5981-lab12/.github/workflows/release.yml@refs/heads/main
+  source repository   https://github.com/thompmic/cps5981-lab12
+  source commit       fbeeafeab5c3459b43da5abdaf2fbb7b9d9bb3f3
+  build run           https://github.com/thompmic/cps5981-lab12/actions/runs/49646525325/attempts/1
+  certificate issuer  https://token.actions.githubusercontent.com
+  transparency log    https://rekor.sigstore.dev at 2026-12-15T21:02:16Z
+
+  constraint applied  --signer-workflow thompmic/cps5981-lab12/.github/workflows/release.yml
+  Without that constraint any workflow in this repository could have
+  produced a valid attestation, including the deleted hotfix path.

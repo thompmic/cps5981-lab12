@@ -1,0 +1,4 @@
+Approved by: thompmic
+Version: v1.0.1
+SHA-256: 300f5f2f6063329f755ad8d6b65fc11a3d39d500c285f4122abc6c99d95ac2dc
+Approved at: 2026-12-15T21:04:39Z

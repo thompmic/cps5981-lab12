@@ -1,0 +1,23 @@
+[
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 5,
+  "EndLine": 5,
+  "StartColumn": 2,
+  "EndColumn": 62,
+  "Match": "DEPLOY_TOKEN=REDACTED",
+  "Secret": "REDACTED",
+  "File": "config/app.env",
+  "SymlinkFile": "",
+  "Commit": "383843cb2ee186d48ba9fe59f4d0906e173b7d11",
+  "Link": "https://github.com/thompmic/cps5981-lab12/blob/383843cb2ee186d48ba9fe59f4d0906e173b7d11/config/app.env#L5",
+  "Entropy": 5.293296,
+  "Author": "Michael Thompson",
+  "Email": "107377528+thompmic@users.noreply.github.com",
+  "Date": "2026-12-15T20:19:24Z",
+  "Message": "Initial commit",
+  "Tags": [],
+  "Fingerprint": "383843cb2ee186d48ba9fe59f4d0906e173b7d11:config/app.env:generic-api-key:5"
+ }
+]

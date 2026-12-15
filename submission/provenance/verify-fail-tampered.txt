@@ -1,0 +1,7 @@
+original: 300f5f2f6063329f755ad8d6b65fc11a3d39d500c285f4122abc6c99d95ac2dc
+tampered: aed01458f6caf7935ed1263f60539bbf999d3e043eda12d2c5fa379ef75de35a
+size: 1603 -> 1604 bytes
+--- gh attestation verify output ---
+
+Error: HTTP 404: Not Found (https://api.github.com/repos/thompmic/cps5981-lab12/attestations/sha256:aed01458f6caf7935ed1263f60539bbf999d3e043eda12d2c5fa379ef75de35a?per_page=30&predicate_type=https%3A%2F%2Fslsa.dev%2Fprovenance%2Fv1)
+EXPECTED FAILURE: verification refused the tampered artifact.
