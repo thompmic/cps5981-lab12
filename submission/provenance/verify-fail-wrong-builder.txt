@@ -1,0 +1,8 @@
+Constraining verification to .github/workflows/deploy.yml, which did not build this artifact.
+The bytes are UNCHANGED - only the --signer-workflow constraint differs.
+Artifact digest: 300f5f2f6063329f755ad8d6b65fc11a3d39d500c285f4122abc6c99d95ac2dc
+Signer actually recorded in the attestation: https://github.com/thompmic/cps5981-lab12/.github/workflows/release.yml@refs/heads/main
+--- gh attestation verify output ---
+
+Error: verifying with issuer "sigstore.dev"
+EXPECTED FAILURE: verification refused the wrong signer workflow.
