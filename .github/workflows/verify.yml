@@ -1,0 +1,109 @@
+# Station 7 - a check you have only seen pass is not a tested check.
+#
+# Runs the same verification three times:
+#   PASS    the released bytes, constrained to this repository's release.yml
+#   FAIL 1  one byte added to the artifact        -> the subject digest no longer matches
+#   FAIL 2  constrained to a workflow that did not build it -> the signer does not match
+#
+# Both failures are expected. The job succeeds only if the PASS passed AND both FAILs
+# failed, so a verification that silently stopped working would turn this job red.
+name: verify-provenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version to verify, e.g. v1.0.0"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'cougar-advising.tar.gz' --dir dl --clobber
+          sha256sum dl/cougar-advising.tar.gz | tee artifact-hash-asverified.txt
+
+      # ---------- PASS ----------
+      - name: PASS - verify the untouched artifact against this repo's release.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh attestation verify dl/cougar-advising.tar.gz \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            2>&1 | tee verify-pass.txt
+          gh attestation verify dl/cougar-advising.tar.gz \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --format json > verify-pass.json
+
+      - name: Keep the attestation bundle itself
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation download dl/cougar-advising.tar.gz --repo "$GITHUB_REPOSITORY" || true
+          # gh names the bundle after the digest; normalise it for the submission
+          for f in *.jsonl; do [ -e "$f" ] && cp "$f" attestation-bundle.jsonl && break; done
+          ls -la *.jsonl || echo "no bundle file produced"
+
+      # ---------- FAIL 1 - the bytes changed ----------
+      - name: FAIL 1 - add one byte, expect the digest check to refuse it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dl/cougar-advising.tar.gz tampered.tar.gz
+          printf '\0' >> tampered.tar.gz
+          echo "original: $(sha256sum dl/cougar-advising.tar.gz | cut -d' ' -f1)"  > verify-fail-tampered.txt
+          echo "tampered: $(sha256sum tampered.tar.gz | cut -d' ' -f1)"           >> verify-fail-tampered.txt
+          echo "size: $(stat -c%s dl/cougar-advising.tar.gz) -> $(stat -c%s tampered.tar.gz) bytes" >> verify-fail-tampered.txt
+          echo "--- gh attestation verify output ---"                            >> verify-fail-tampered.txt
+          if gh attestation verify tampered.tar.gz \
+               --repo "$GITHUB_REPOSITORY" \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+               >> verify-fail-tampered.txt 2>&1; then
+            echo "::error::Tampered artifact VERIFIED. The check is not working."
+            exit 1
+          fi
+          echo "EXPECTED FAILURE: verification refused the tampered artifact." >> verify-fail-tampered.txt
+          cat verify-fail-tampered.txt
+
+      # ---------- FAIL 2 - the wrong builder ----------
+      - name: FAIL 2 - constrain to a workflow that did not build it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Constraining verification to .github/workflows/deploy.yml, which did not build this artifact." > verify-fail-wrong-builder.txt
+          echo "--- gh attestation verify output ---" >> verify-fail-wrong-builder.txt
+          if gh attestation verify dl/cougar-advising.tar.gz \
+               --repo "$GITHUB_REPOSITORY" \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/deploy.yml" \
+               >> verify-fail-wrong-builder.txt 2>&1; then
+            echo "::error::Verification accepted the wrong builder. The signer constraint is not being enforced."
+            exit 1
+          fi
+          echo "EXPECTED FAILURE: verification refused the wrong signer workflow." >> verify-fail-wrong-builder.txt
+          cat verify-fail-wrong-builder.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: provenance
+          path: |
+            verify-pass.txt
+            verify-pass.json
+            verify-fail-tampered.txt
+            verify-fail-wrong-builder.txt
+            attestation-bundle.jsonl
+            artifact-hash-asverified.txt
+          if-no-files-found: warn
