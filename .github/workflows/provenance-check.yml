@@ -51,6 +51,39 @@ jobs:
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
             --format json > verify-pass.json
 
+      - name: Render the PASS report from the verification output
+        run: |
+          # gh emits no human-readable report at all when stdout is not a terminal, so
+          # verify-pass.txt came back empty even with a direct redirection. The verified
+          # facts are all in --format json, so the report is rendered from that rather
+          # than from screen-scraping a TTY.
+          python3 - <<'PY' | tee verify-pass.txt
+          import json
+          d = json.load(open('verify-pass.json'))
+          a = d[0] if isinstance(d, list) else d
+          vr = a['verificationResult']
+          c  = vr['signature']['certificate']
+          st = vr['statement']
+          sub = st['subject'][0]
+          ts = vr.get('verifiedTimestamps', [{}])[0]
+          print('Verification SUCCEEDED')
+          print()
+          print(f"  artifact            {sub['name']}")
+          print(f"  digest              sha256:{sub['digest']['sha256']}")
+          print(f"  predicate type      {st['predicateType']}")
+          print(f"  signed by           {c['buildSignerURI']}")
+          print(f"  source repository   {c['sourceRepositoryURI']}")
+          print(f"  source commit       {c['sourceRepositoryDigest']}")
+          print(f"  build run           {c['runInvocationURI']}")
+          print(f"  certificate issuer  {c['issuer']}")
+          print(f"  transparency log    {ts.get('uri')} at {ts.get('timestamp')}")
+          print()
+          print('  constraint applied  --signer-workflow '
+                'thompmic/cps5981-lab12/.github/workflows/release.yml')
+          print('  Without that constraint any workflow in this repository could have')
+          print('  produced a valid attestation, including the deleted hotfix path.')
+          PY
+
       - name: Keep the attestation bundle itself
         env:
           GH_TOKEN: ${{ github.token }}
