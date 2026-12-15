@@ -1,32 +1,113 @@
-# STARTER - deliberately weak. Lab 12 asks you to find and fix what is wrong here.
+# Trusted release. A release is a hash, not a branch name.
+#
+# What changed from the starter, and why:
+#   - permissions: write-all  ->  the three scopes this job actually needs. write-all let
+#     any workflow in the repository publish a release; the builder hop claimed "this
+#     workflow and only this one built it" and nothing enforced it.
+#   - "latest" deleted and re-created  ->  an immutable, versioned tag. A released version
+#     is never replaced.
+#   - the token is no longer read from config/app.env and never echoed.
+#   - the build now emits its own identity: hash, source commit, builder, timestamp.
+#   - the SBOM is generated from the same build and bound to that hash.
+#   - both the artifact and the SBOM are attested, so the claims are signed.
 name: release
+
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. v1.0.0. Must not already exist."
+        required: true
 
-permissions: write-all
+permissions:
+  contents: write        # create the release
+  id-token: write        # keyless signing identity for the attestation
+  attestations: write    # write the provenance and SBOM attestations
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.identity.outputs.sha256 }}
+      version: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Load configuration
-        run: |
-          set -a; . config/app.env; set +a
-          echo "Deploy token loaded: ${DEPLOY_TOKEN:0:16}..."
-      - name: Build
-        run: bash build/build.sh latest
-      - name: Publish as "latest"
+
+      - name: Refuse to overwrite an existing release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
-          gh release create latest dist/cougar-advising.tar.gz --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "latest build from main" \
-            --notes "The latest build from main (run ${{ github.run_id }})."
+          if gh release view "${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release ${{ inputs.version }} already exists. A released version is never replaced."
+            exit 1
+          fi
 
-  deploy:
-    needs: release
-    uses: ./.github/workflows/deploy.yml
+      - name: Build
+        run: bash build/build.sh "${{ inputs.version }}"
+
+      - name: Emit build identity - hash, source commit, builder, timestamp
+        id: identity
+        run: |
+          python3 scripts/identity.py dist/cougar-advising.tar.gz "${{ inputs.version }}"
+          SHA="$(cut -d' ' -f1 dist/artifact-hash.txt)"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "### Release \`${{ inputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256 \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate the SBOM from the artifact this build produced
+        uses: anchore/sbom-action@v0.24.3
+        with:
+          file: dist/cougar-advising.tar.gz
+          format: cyclonedx-json
+          output-file: dist/sbom-raw.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Bind the SBOM to the artifact hash
+        run: |
+          python3 scripts/bind_sbom.py dist/sbom-raw.json dist/release-sbom.json dist/release-identity.json
+          python3 - <<'PY'
+          import json
+          s = json.load(open('dist/release-sbom.json'))
+          c = s['metadata']['component']
+          assert c['hashes'][0]['alg'] == 'SHA-256', c
+          print('bound component:', c['name'], c['version'], c['hashes'][0]['content'])
+          PY
+
+      # The subject of both attestations is the artifact's digest, so the signed claim is
+      # about these exact bytes rather than about a file name.
+      - name: Attest build provenance for the artifact
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/cougar-advising.tar.gz
+
+      - name: Attest the SBOM against the same artifact
+        uses: actions/attest-sbom@v3
+        with:
+          subject-path: dist/cougar-advising.tar.gz
+          sbom-path: dist/release-sbom.json
+
+      - name: Publish the immutable, versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ inputs.version }}" \
+            dist/cougar-advising.tar.gz \
+            dist/release-sbom.json \
+            dist/artifact-hash.txt \
+            dist/release-identity.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "${{ inputs.version }}" \
+            --notes "Artifact SHA-256: \`${{ steps.identity.outputs.sha256 }}\`
+          Source commit: \`$GITHUB_SHA\`
+          Builder: \`$GITHUB_WORKFLOW_REF\`
+          Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          Verify these bytes before trusting them:
+
+              gh attestation verify cougar-advising.tar.gz \\
+                --repo $GITHUB_REPOSITORY \\
+                --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml"

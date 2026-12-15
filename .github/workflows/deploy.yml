@@ -1,30 +1,170 @@
-# STARTER - deliberately weak. Deploys whatever currently holds the "latest" tag.
+# Trusted deploy. Resolve by version AND digest, verify before shipping, require a named
+# approval, then check production afterwards.
+#
+# What changed from the starter, and why:
+#   - downloaded whatever held the name "latest"  ->  takes an explicit version and an
+#     expected SHA-256, and refuses to continue if the bytes do not match. Resolving by
+#     name is what let Run H replace an approved artifact.
+#   - no verification  ->  the attestation is verified, constrained to this repository's
+#     release.yml, before anything is unpacked.
+#   - no approval  ->  the deploy job runs in the `production` environment, which has a
+#     named required reviewer. Deployment becomes a decision with a record.
+#   - no post-deploy check  ->  production is checked against the approved hash afterwards.
+#   - permissions: write-all  ->  only what each job needs.
 name: deploy
+
 on:
   workflow_dispatch:
-  workflow_call:
+    inputs:
+      version:
+        description: "Released version to deploy, e.g. v1.0.0"
+        required: true
+      expected_sha256:
+        description: "The SHA-256 you approved. The deploy aborts if the release does not match."
+        required: true
 
-permissions: write-all
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  # Gate 1 - machine checks. Runs before any human is asked to approve, so the approver is
+  # never asked to rubber-stamp bytes that have not been verified.
+  verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: read
+    outputs:
+      sha256: ${{ steps.check.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the release by version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'cougar-advising.tar.gz' --pattern 'release-sbom.json' \
+            --dir dl --clobber
+
+      - name: The digest must match what was approved
+        id: check
+        run: |
+          ACTUAL="$(sha256sum dl/cougar-advising.tar.gz | cut -d' ' -f1)"
+          echo "expected ${{ inputs.expected_sha256 }}"
+          echo "actual   $ACTUAL"
+          if [ "$ACTUAL" != "${{ inputs.expected_sha256 }}" ]; then
+            echo "::error::Digest mismatch. The release named ${{ inputs.version }} does not contain the approved bytes."
+            exit 1
+          fi
+          echo "sha256=$ACTUAL" >> "$GITHUB_OUTPUT"
+
+      - name: Verify provenance, constrained to this repository's release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify dl/cougar-advising.tar.gz \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            | tee verify-pass.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deploy-verification
+          path: verify-pass.txt
+
+  # Gate 2 - the human. `production` carries a required reviewer, so this job waits.
+  approve:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - name: Record who approved, and what they approved
+        run: |
+          echo "Approved by: ${{ github.actor }}" | tee approval.txt
+          echo "Version: ${{ inputs.version }}" | tee -a approval.txt
+          echo "SHA-256: ${{ needs.verify.outputs.sha256 }}" | tee -a approval.txt
+          echo "Approved at: $(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a approval.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: approval-record
+          path: approval.txt
+
+  # Only now do the approved bytes go anywhere.
+  publish:
+    needs: [verify, approve]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
     steps:
-      - name: Download the latest release
+      - name: Download the same version again
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download latest --repo "$GITHUB_REPOSITORY" --pattern 'cougar-advising.tar.gz' --dir dl --clobber
-      - name: Unpack the site
         run: |
-          mkdir -p site
+          gh release download "${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'cougar-advising.tar.gz' --dir dl --clobber
+
+      - name: Re-check the digest at deploy time, not just at approval time
+        run: |
+          ACTUAL="$(sha256sum dl/cougar-advising.tar.gz | cut -d' ' -f1)"
+          [ "$ACTUAL" = "${{ needs.verify.outputs.sha256 }}" ] || {
+            echo "::error::The release changed between approval and deploy."; exit 1; }
+
+      - name: Unpack, and publish what production is claimed to be running
+        run: |
+          mkdir -p site/release
           tar -xzf dl/cougar-advising.tar.gz -C site --strip-components=1
-          echo '{"tag":"latest"}' > site/release.json
+          # The exact approved bytes are served alongside the site so the post-deploy
+          # check can hash what production actually holds, not just what it reports.
+          cp dl/cougar-advising.tar.gz site/release/cougar-advising.tar.gz
+          cat > site/release.json <<JSON
+          {
+            "version": "${{ inputs.version }}",
+            "sha256": "${{ needs.verify.outputs.sha256 }}",
+            "source_commit": "${{ github.sha }}",
+            "deployed_by": "${{ github.actor }}",
+            "deploy_run": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          JSON
+          test ! -f site/app.env || { echo "::error::app.env is in the deploy payload"; exit 1; }
+
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: pages
         uses: actions/deploy-pages@v5
+
+  # Having deployed is not the same as production serving the approved bytes.
+  post-deploy:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the approved artifact to compare production against
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'cougar-advising.tar.gz' --dir dl --clobber
+      - name: Check production
+        run: |
+          python3 scripts/post_deploy.py \
+            "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}" \
+            "${{ inputs.version }}" \
+            "${{ needs.verify.outputs.sha256 }}" \
+            dl/cougar-advising.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: post-deploy
+          path: post-deploy.md

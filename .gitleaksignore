@@ -1,0 +1,13 @@
+# gitleaks allowlist
+#
+# This entry suppresses ONE finding: the Cougar Advising deploy token as it exists in
+# commit 383843cb, the initial commit of this repository. It is here only because git
+# history is immutable - the value cannot be removed from that commit without rewriting
+# history, and the scan would otherwise fail forever on a credential that is already dead.
+#
+# This entry was added AFTER the credential was taken out of service, not before.
+# See secret-controls/README.md for the lifecycle record. An ignore entry for a live
+# credential is not an allowlist, it is a cover-up.
+#
+# Fingerprint from the failing scan, run 49642474144:
+383843cb2ee186d48ba9fe59f4d0906e173b7d11:config/app.env:generic-api-key:5
