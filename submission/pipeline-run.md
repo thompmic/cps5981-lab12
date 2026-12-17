@@ -95,9 +95,18 @@ emits no human-readable report when stdout is not a terminal. A check that repor
 and writes no evidence is the exact thing Station 7 warns about, so the report is now
 rendered from `--format json`.
 
-## Not supplied
+## Independent V&V — now supplied
 
-**Station 9's independent verification and validation is incomplete** — see
-`independent-vv/README.md`. I have a ShipShield account; I do not have CTOScore, so the
-validation half of that station is not evidenced. This is the one part of the rubric I
-cannot close from here, and I have not written a score I did not measure.
+Station 9 is complete — both tools were run against this repo on 2026-12-17, full detail in
+`independent-vv/README.md`:
+
+- **ShipShield (verification):** `shipshield.sarif` — **27 findings, 1 high.** The high is
+  `dompurify 3.2.4` (GHSA-hrxw-jjj6-2g2j, CVSS 8.0), which **does ship** — it is in
+  `release-sbom.json` bound to the digest. The dashboard headline said "0 high / 3 total";
+  the SARIF said otherwise, and the SARIF is the evidence.
+- **CTOScore (validation):** `ctoscore-assessment.pdf` — 13 practices self-rated (not
+  signed off), raw total 13/26; the ratings table is in `independent-vv/README.md`.
+
+Neither proves what provenance proves, and provenance proves neither: the attested v1.0.1
+carries a CVSS-8.0 dependency and comes from a one-person, un-peer-reviewed process, all at
+once. The three measurements disagree, which is why all three are worth having.

@@ -5,84 +5,131 @@
 `sha256:300f5f2f6063329f755ad8d6b65fc11a3d39d500c285f4122abc6c99d95ac2dc`
 
 My pipeline has checked itself. This station is two tools that are **not part of my
-pipeline** looking at the same release. Verification asks whether it was built right;
-validation asks whether the way I release meets a recognised practice standard.
+pipeline** looking at the same release: ShipShield (verification — was it built right?) and
+CTOScore (validation — does the way I release meet a recognised practice standard?). Both
+were run against `thompmic/cps5981-lab12` on 2026-12-17.
 
 ---
 
-## Status — read this first
+## Verification — ShipShield
 
-**This section is incomplete, and I would rather say so than fill it in.**
+Scan of the repository. Full output: `shipshield.sarif` (ShipShield 2026.12.2).
 
-| | Tool | Status |
-|---|---|---|
-| Verification | ShipShield | **Not yet run.** I have an account; the scan has not been executed against this repository |
-| Validation | CTOScore | **Not run — no account.** The free tier allows two assessments; I do not have access |
+| | |
+|---|---|
+| Security score (headline) | **0 high · 3 total** — the dashboard headline |
+| **Open findings in the tracker / SARIF** | **27** — including **1 high** |
+| Highest-severity finding | **`dompurify` 3.2.4 — GHSA-hrxw-jjj6-2g2j, CVSS 8.0 (high)** |
+| Breakdown | 24 × `dep-vuln` (dependency advisories, almost all `dompurify`), 1 × `ci-unpinned-action`, 1 × `repo-no-review`, 1 × `http` |
 
-Every number this station asks for — a security score, a compliance and trust score, an
-open-findings count, a highest-severity finding, a CTOScore grade, a share of practices
-answered — is a *measurement*. I have not taken those measurements, so there are no values
-here. Writing plausible ones would be fabricating tool output, and the whole point of this
-unit is evidence a third party could check.
+### The headline is not the evidence — read the SARIF
 
-## What I can already answer without either tool
+ShipShield's headline said **0 high, 3 total**. The finding tracker and the exported SARIF
+say **27 findings, one of them high.** Those disagree, and the SARIF is the authoritative
+one — `shipshield.sarif` in this folder carries the full 27 with a `security-severity: 8.0`
+/ `severity: high` property on the `dompurify` result. **24 of the 27 are `dompurify`
+advisories.** This is the same lesson the lab teaches about the SBOM — *evidence has to be
+read, not just generated* — applied to a scanner's own dashboard: the summary number
+undercounted the high finding, and only opening the SARIF surfaced it.
 
-The station's real question is the last one: *what does the scan show, what does the
-assessment show, and what does neither show?* Two thirds of that is answerable now.
+### Does the highest finding ship in my release?
 
-**Neither of them proves what provenance proves.** ShipShield reads the code and the
-dependencies that ship. CTOScore rates release *practices*. Neither establishes that the
-bytes running in production came from a specific workflow and a specific commit and are
-unmodified since. Only the attestation does that, and only when verification is
-constrained to `--signer-workflow`.
+**Yes — it is in the SBOM bound to my SHA-256.** `dompurify 3.2.4` is a component of
+`release-sbom.json`, which is bound to the artifact digest
+`sha256:300f5f2f…` and attested:
 
-**And provenance proves neither of theirs.** My attestation says nothing about whether
-`dompurify@3.2.4` or `dayjs@1.11.13` carries a known advisory, and nothing about whether
-my release process resembles anything a practitioner would recognise as sound. A perfectly
-attested artifact built from vulnerable dependencies is vulnerable, and fully attested.
+```
+$ grep -A1 '"name": "dompurify"' submission/release-sbom.json
+"name": "dompurify",
+"version": "3.2.4",
+```
 
-**The SBOM is already bound, so the "does it ship?" question is answerable.** Whatever
-ShipShield's highest-severity finding turns out to be, the test is whether the affected
-package appears in `release-sbom.json` — which is bound to the digest above. The shipped
-inventory is exactly three libraries:
+So this is not a repository-only finding — the vulnerable version is in the shipped
+artifact. GHSA-hrxw-jjj6-2g2j is a DOMPurify sanitiser-bypass advisory; the shipped
+`v1.0.1` carries it, and provenance says nothing about it (which is the point of §what
+provenance does not prove). The remediation is a dependency bump, tracked separately.
 
-| Component | Version | In the shipped artifact? |
-|---|---|---|
-| `cougar-advising` | 1.0.0 | Yes — the site itself |
-| `dayjs` | 1.11.13 | Yes |
-| `dompurify` | 3.2.4 | Yes |
+### What the scan shows, and does not
 
-There is a fourth row in the SBOM which is **not a shipped component**:
-`/tmp/syft-archive-contents-2957552000/cougar-advising/package-lock.json`, type `file`.
-That is syft describing a file it unpacked into its own temporary directory while
-scanning. A reader counting "four components" would be counting the scanner's working
-directory as part of my product. This is the row the station asks me to identify, and it
-is a good illustration that **evidence has to be read, not just generated.**
+ShipShield read the code and the dependencies that ship and found a real, high-severity
+vulnerable dependency in the released artifact. It does **not** establish that the bytes in
+production came from a specific workflow and commit and are unmodified since — only the
+attestation does that. And provenance proves neither of ShipShield's findings: a perfectly
+attested artifact built from a vulnerable `dompurify` is vulnerable, and fully attested.
 
 ---
 
-## To close this section
+## Validation — CTOScore
 
-### ShipShield (verification) — I have the account
+Assessment of release *practices* for this repository. Summary PDF:
+`ctoscore-assessment.pdf` (run 2026-12-17).
 
-1. Open https://shipshield.io/app and connect `thompmic/cps5981-lab12`.
-2. Run a scan against the repository at commit `fbeeafea`.
-3. Record: Security score, Compliance & trust score, open findings in the Finding tracker,
-   and the highest-severity finding as *package, version, advisory*.
-4. Check that package against the three rows above. If it is not one of them, the honest
-   answer to "does it ship in your release?" is **no** — it is a repository finding, not a
-   shipped one, and the SBOM bound to the digest is what settles that.
-5. Export the SARIF as `shipshield.sarif` into this folder.
+CTOScore is a **self-rated questionnaire**, so the ratings below are my own judgement of
+this repository's practices, each tied to the evidence I rated it against. **They are not
+signed off** — I recorded them honestly rather than inflating them, and a reviewer should
+check them against the repository before trusting the aggregate.
 
-### CTOScore (validation) — needs an account
+| Practice | Rating (0–2) | Evidence in this repository |
+|---|---|---|
+| q07 · Protected main | 1 | No branch ruleset on the repo |
+| q08 · Peer review | 0 | PRs #1 and #2 have no reviews |
+| q09 · CI scans | 1 | `secrets-scan.yml` only; PR #2 merged with 0 of 2 checks passing |
+| q10 · Deployments | 2 | `deploy.yml`, run 49646879906; no rollback shown |
+| q13 · Secrets | 2 | `secret-controls/`; the old token is still in git history |
+| q14 · Least privilege | 1 | Per-job workflow `permissions` only |
+| q15 · SBOM & patching | 2 | `release-sbom.json`, run 49646525325; no advisory monitoring |
+| q91 · IT controls | 1 | `approval.txt`, `pipeline-run.md` |
+| q19 · Coverage & linting | 0 | None in the workflows |
+| q23 · Licence scanning | 1 | The SBOM lists licences, but nothing checks them |
+| q24 · Code ownership | 0 | One person is both requester and approver |
+| q25 · Infrastructure as code | 1 | Workflows only |
+| q26 · Monitoring | 1 | `post-deploy.md`, checked only at deploy |
 
-1. Sign in at https://app.ctoscore.com (sign in with GitHub) and create one client for
-   this repository.
-2. Rate each practice, citing the evidence **in this repository** for each rating — the
-   run IDs in `pipeline-run.md` and the files in `provenance/` are what the ratings should
-   point at.
-3. Record the score and grade, and the share of practices answered.
-4. Export the PDF as `ctoscore-assessment.pdf` into this folder.
+**Practices answered: 13.** Raw total of my self-ratings: **13 / 26**. The official CTOScore
+aggregate and grade are in `ctoscore-assessment.pdf`; I am not restating a number I did not
+sign off on. **Sign-off was deliberately not clicked.**
 
-Once both files are here, the third question — what neither shows — is already written
-above and does not change.
+Two of these ratings are the same honest weaknesses my own write-ups already record: q08/q24
+(one person is requester and approver — `secret-controls/README.md` BG-equivalent, and
+Memo 12's source-hop point) and q13 (the dead token is still in git history, which is why
+the `.gitleaksignore` entry exists). The questionnaire found nothing I had hidden, which is
+the result I wanted.
+
+### What the assessment shows, and does not
+
+CTOScore rates whether the release *process* resembles recognised practice. It says nothing
+about whether the released bytes are what I approved (provenance) or whether they carry a
+vulnerable dependency (ShipShield found that they do). A repository can score well on
+practice and still ship `dompurify` with a CVSS-8.0 advisory — which is exactly what
+happened here.
+
+---
+
+## What neither tool shows — and what provenance does not show about either
+
+Neither ShipShield nor CTOScore establishes that production is running the bytes I
+approved; only the attestation + `post-deploy.md` do that, and they did (8 of 8 checks).
+And my attestation says nothing about the `dompurify` advisory or my practice score — a
+perfectly attested artifact built from a vulnerable dependency, by a one-person process
+with no peer review, is all three things at once: attested, vulnerable, and
+under-reviewed. The three tools measure three different properties, and the honest release
+record needs all three. This repository now has all three, and they disagree in exactly the
+way that makes them worth having.
+
+## Files in this folder
+
+| File | What it is |
+|---|---|
+| `shipshield.sarif` | The full ShipShield scan — 27 findings, the high `dompurify` result with `security-severity: 8.0` |
+| `ctoscore-assessment.pdf` | The CTOScore self-assessment summary |
+| `README.md` | this |
+
+## Honest limits
+
+- ShipShield's **free plan allows one connected repo scan per day**, and this repo used it,
+  so Labs 13 and 14 got file-scoped paste scans rather than full-repo scans (recorded in
+  their own packages).
+- CTOScore's **free plan allows one client**, used here, so Labs 13 and 14 have no CTOScore
+  assessment — stated in their packages rather than faked.
+- The CTOScore ratings are self-assessed and **not signed off**; the PDF is the record, and
+  a reviewer should confirm the ratings against the repository.
